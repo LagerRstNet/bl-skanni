@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="is">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0d1113">
+<title>QR skanni</title>
+<style>
+:root{--bg:#0d1113;--panel:#171d20;--line:#2a3338;--fg:#f1f4f5;--muted:#a7b3b9;--accent:#35c2a8;--accent-ink:#04231d;--bad:#ff7a7d}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:0 auto;padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:2px 0 10px}
+h1{font-size:18px;margin:0;letter-spacing:.01em}
+#target{margin:0;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.box{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:3/4;max-height:68vh;width:100%}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.frame{position:absolute;left:50%;top:50%;width:min(72%,62vh);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.92);border-radius:16px;box-shadow:0 0 0 9999px rgba(0,0,0,.34);pointer-events:none;transition:border-color .15s}
+.box.hit .frame{border-color:var(--accent)}
+#stat{margin:12px 2px 10px;min-height:3em;color:var(--muted);font-size:15px}
+#stat b{color:var(--fg)}
+.ok{color:var(--accent);font-weight:700}
+.bad{color:var(--bad);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button,.btn{font:inherit;font-weight:650;border:1px solid var(--line);border-radius:11px;padding:12px 16px;min-height:48px;background:var(--panel);color:var(--fg);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+button.pri,.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+button:focus-visible,.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+#res{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+#res h2{font-size:14px;margin:0 0 6px;color:var(--muted);font-weight:600}
+pre{margin:0 0 10px;white-space:pre-wrap;word-break:break-all;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:9.5em;overflow:auto}
+footer{margin-top:16px;color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>QR skanni</h1><p id="target"></p></header>
+  <div class="box" id="box"><video id="v" playsinline muted autoplay></video><div class="frame"></div></div>
+  <p id="stat" role="status" aria-live="polite">Ræsi myndavél…</p>
+  <div class="row">
+    <button id="torch" type="button" aria-pressed="false" hidden>🔦 Ljós</button>
+    <button id="zoom" type="button" hidden>🔍 1×</button>
+    <button id="retry" type="button" class="pri" hidden>Reyna aftur</button>
+    <button id="again" type="button" hidden>Skanna aftur</button>
+    <button id="back" type="button">← Til baka</button>
+  </div>
+  <section id="res" hidden>
+    <h2>Lesið úr kóða</h2>
+    <pre id="txt"></pre>
+    <div class="row"><button id="copy" type="button">Afrita</button><a id="open" class="btn pri" hidden>Opna Búnaðarlista</a></div>
+  </section>
+  <footer>Kóðinn er lesinn í símanum sjálfum. Ekkert er sent annað en niðurstaðan til baka í Búnaðarlistann.</footer>
+  <noscript><p class="bad">Þessi síða þarf JavaScript.</p></noscript>
+</main>
+<script src="pako_deflate.min.js"></script>
+<script src="zxing_reader.js"></script>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var v=$("v"),box=$("box"),statEl=$("stat");
+function stat(html){statEl.innerHTML=html}
+function escH(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+
+/* ---- færibreytur: aðeins í #-hluta slóðar (fer aldrei til vefþjóns) ---- */
+var P=new URLSearchParams((location.hash||"").replace(/^#/,""));
+var cid=(P.get("c")||"").replace(/\D/g,"").slice(0,6);
+var art=/^[A-Za-z0-9]{12,40}$/.test(P.get("a")||"")?P.get("a"):"";
+var exp=(P.get("d")||"").slice(0,800);
+var APP=art?"https://claude.ai/artifact/"+art:"";   /* skil fara aðeins á claude.ai/artifact/<id> */
+if(cid)$("target").textContent="Eintak: Claude nr. "+cid;
+
+/* ---- þjöppun niðurstöðu í stutt #-akkeri (≤128 stafir, aðeins A–Z a–z 0–9 og -) ---- */
+/*SD*/var SD="https://www.http://.com/ SN: S/N: Serial No. MAC: 00:0A:DC: FW: V7.90 6MU85 7SX85 P1M P1J E860-AMAB.C5D.W3-3QXP12.F3f9.0000-S1 -F00X00-A000000000000000001-U0-B00000000000000000000000000-C000000000000000000000000000000000-D00000000000-T0000-E000000-F0-S0-G000-H000000000000-K00000000-L0000000-M00000000-P00000000000000000000-B1X0-AX-CB-B-X0-CD1AX-KKKKXHPXXXXX\nT RET670*2.2 REC670*2.2 RED670*2.2 REB670*2.2 SAM600*";/*/SD*/
+var B62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+var te=new TextEncoder();
+function b62enc(u8){var n=1n;for(var i=0;i<u8.length;i++)n=(n<<8n)|BigInt(u8[i]);var s="";while(n>0n){s=B62[Number(n%62n)]+s;n/=62n}return s}
+function chk(u8){var h=0x811c9dc5;for(var i=0;i<u8.length;i++){h^=u8[i];h=Math.imul(h,0x01000193)>>>0}return [h>>>16&255,h>>>8&255,h&255]}
+function pack(text){var data=te.encode(text);var z=window.pako.deflateRaw(data,{level:9,memLevel:9,dictionary:te.encode(SD+exp)});var c=chk(data);var out=new Uint8Array(3+z.length);out.set(c,0);out.set(z,3);return b62enc(out)}
+function returnHash(text){try{var h="z"+(cid||"0")+"-"+pack(text);return h.length<=128?h:null}catch(_){return null}}
+
+/* ---- lesarar ---- */
+var BD=null;try{if("BarcodeDetector" in window)BD=new window.BarcodeDetector()}catch(_){BD=null}
+var ZX=null;
+try{if(window.ZXingWASM&&window.ZXingWASM.prepareZXingModule){
+  window.ZXingWASM.prepareZXingModule({overrides:{locateFile:function(p,pre){return /\.wasm$/.test(p)?new URL("zxing_reader.wasm",location.href).href:pre+p}},fireImmediately:true})
+    .then(function(){ZX=window.ZXingWASM}).catch(function(){})}}catch(_){}
+function readers(){return (BD?"Chrome":"")+(BD&&ZX?" + ":"")+(ZX?"zxing":"")||"hleð lesara…"}
+
+var stream=null,track=null,done=false,running=false,text="";
+var last="",lastN=0,n=0;
+var cv=document.createElement("canvas"),g=cv.getContext("2d",{willReadFrequently:true});
+
+function centerOf(pts){if(!pts||!pts.length)return null;var x=0,y=0;for(var i=0;i<pts.length;i++){x+=pts[i].x;y+=pts[i].y}return {x:x/pts.length,y:y/pts.length}}
+function zxCenter(p){if(!p)return null;return centerOf([p.topLeft,p.topRight,p.bottomRight,p.bottomLeft].filter(Boolean))}
+function pick(cands,W,H){var best=null,bd=1e18;for(var i=0;i<cands.length;i++){var c=cands[i].c||{x:W/2,y:H/2};var d=(c.x-W/2)*(c.x-W/2)+(c.y-H/2)*(c.y-H/2);if(d<bd){bd=d;best=cands[i]}}return best}
+
+function stopCam(){running=false;try{if(stream)stream.getTracks().forEach(function(t){t.stop()})}catch(_){}stream=null;track=null;try{v.srcObject=null}catch(_){}}
+
+async function start(){
+  if(running||done)return;
+  $("retry").hidden=true;$("again").hidden=true;$("res").hidden=true;box.hidden=false;box.classList.remove("hit");stat("Ræsi myndavél…");
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){stat('<span class="bad">Þessi vafri styður ekki myndavél á vefsíðu.</span> Opnaðu síðuna í Chrome.');return}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}})}
+  catch(e){
+    var nm=e&&e.name||"villa",msg;
+    if(nm==="NotAllowedError"||nm==="SecurityError")msg='<span class="bad">Myndavél er ekki leyfð fyrir þessa síðu.</span><br>Ýttu á táknið vinstra megin við slóðina efst í Chrome → <b>Permissions / Heimildir</b> → <b>Camera / Myndavél</b> → <b>Allow / Leyfa</b>. Ýttu svo á „Reyna aftur“.';
+    else if(nm==="NotFoundError"||nm==="OverconstrainedError")msg='<span class="bad">Engin myndavél fannst á tækinu.</span>';
+    else if(nm==="NotReadableError"||nm==="AbortError")msg='<span class="bad">Myndavélin er upptekin</span> í öðru appi. Lokaðu því og ýttu á „Reyna aftur“.';
+    else msg='<span class="bad">Myndavél opnaðist ekki ('+escH(nm)+').</span>';
+    stat(msg);$("retry").hidden=false;return}
+  running=true;track=stream.getVideoTracks()[0];v.srcObject=stream;try{await v.play()}catch(_){}
+  try{
+    var cap=track.getCapabilities?track.getCapabilities():{};
+    if(cap.focusMode&&cap.focusMode.indexOf("continuous")>=0)await track.applyConstraints({advanced:[{focusMode:"continuous"}]});
+    var tb=$("torch");if(cap.torch){tb.hidden=false;tb.onclick=async function(){var on=tb.getAttribute("aria-pressed")!=="true";try{await track.applyConstraints({advanced:[{torch:on}]});tb.setAttribute("aria-pressed",String(on))}catch(_){}}}else tb.hidden=true;
+    var zb=$("zoom");if(cap.zoom&&cap.zoom.max>=2){var steps=[1,2,3].filter(function(z){return z>=(cap.zoom.min||1)&&z<=cap.zoom.max}),zi=0;zb.hidden=steps.length<2;zb.textContent="🔍 "+steps[0]+"×";zb.onclick=async function(){zi=(zi+1)%steps.length;try{await track.applyConstraints({advanced:[{zoom:steps[zi]}]});zb.textContent="🔍 "+steps[zi]+"×"}catch(_){}}}else zb.hidden=true;
+  }catch(_){}
+  try{if(navigator.wakeLock)navigator.wakeLock.request("screen").catch(function(){})}catch(_){}
+  last="";lastN=0;n=0;tick();
+}
+
+async function tick(){
+  if(done||!running)return;
+  if(v.readyState>=2&&v.videoWidth){
+    n++;var W=v.videoWidth,H=v.videoHeight,cands=[];
+    if(BD){try{var r=await BD.detect(v);for(var i=0;i<r.length;i++)if(r[i].rawValue)cands.push({t:r[i].rawValue,c:centerOf(r[i].cornerPoints)})}catch(_){}}
+    if(!cands.length&&ZX&&(!BD||n%3===0)){
+      try{cv.width=W;cv.height=H;g.drawImage(v,0,0,W,H);
+        var z=await ZX.readBarcodes(g.getImageData(0,0,W,H),{tryHarder:true,tryRotate:true,tryInvert:true,tryDownscale:true,maxNumberOfSymbols:4});
+        for(var j=0;j<z.length;j++)if(z[j].text)cands.push({t:z[j].text,c:zxCenter(z[j].position)})}catch(_){}}
+    if(done||!running)return;
+    if(cands.length){var p=pick(cands,W,H);box.classList.add("hit");
+      if(p.t===last)lastN++;else{last=p.t;lastN=1}
+      if(lastN>=2){finish(p.t);return}}     /* sami kóði lesinn tvisvar í röð = staðfest, aldrei giskað */
+    else box.classList.remove("hit");
+    stat("Leita að kóða… Haltu símanum kyrrum 10–25 cm frá kóðanum.<br><small>"+W+"×"+H+" · lesari: "+readers()+"</small>");
+  }
+  setTimeout(tick,BD?90:150);
+}
+
+function finish(t){
+  done=true;text=t;try{if(navigator.vibrate)navigator.vibrate(120)}catch(_){}
+  stopCam();$("torch").hidden=true;$("zoom").hidden=true;box.hidden=true;
+  $("txt").textContent=t;$("res").hidden=false;
+  try{navigator.clipboard.writeText(t).catch(function(){})}catch(_){}
+  var o=$("open");
+  if(!APP){stat('<span class="ok">✓ Kóði lesinn.</span>');$("again").hidden=false;return}
+  var h=returnHash(t);
+  if(h){o.href=APP+"#"+h;o.hidden=false;stat('<span class="ok">✓ Kóði lesinn</span> – opna Búnaðarlista…');location.replace(o.href)}
+  else{o.href=APP+"#t"+(cid||"0")+"-"+t.length;o.textContent="Til baka í Búnaðarlista";o.hidden=false;$("again").hidden=false;
+    stat('<span class="ok">✓ Kóði lesinn</span>, en hann er of langur ('+t.length+' stafir) til að skila sjálfkrafa. Ýttu á <b>Afrita</b>, farðu til baka og límdu hann í reitinn á eintakinu.')}
+}
+
+$("retry").onclick=function(){start()};
+$("again").onclick=function(){done=false;text="";start()};
+$("copy").onclick=function(){var b=$("copy");try{navigator.clipboard.writeText(text).then(function(){b.textContent="✓ Afritað"},function(){b.textContent="Tókst ekki – veldu textann"})}catch(_){b.textContent="Tókst ekki – veldu textann"}};
+$("back").onclick=function(){stopCam();if(APP)location.replace(APP+(cid?"#o"+cid:""));else if(history.length>1)history.back();else stat("Þú getur lokað þessum flipa.")};
+document.addEventListener("visibilitychange",function(){if(document.hidden){if(running)stopCam()}else if(!done&&!running)start()});
+window.addEventListener("pagehide",stopCam);
+start();
+})();
+</script>
+</body>
+</html>
