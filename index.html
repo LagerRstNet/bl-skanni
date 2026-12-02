@@ -71,7 +71,8 @@ var cid=(P.get("c")||"").replace(/\D/g,"").slice(0,6);
 var art=/^[A-Za-z0-9]{12,40}$/.test(P.get("a")||"")?P.get("a"):"";
 var exp=(P.get("d")||"").slice(0,800);
 var APP=art?"https://claude.ai/artifact/"+art:"";   /* skil fara aðeins á claude.ai/artifact/<id> */
-if(cid)$("target").textContent="Eintak: Claude nr. "+cid;
+var mode=P.get("m")==="f"?"f":"";                 /* f = „Hvar?“: finna hvar tækið á að fara */
+if(mode){cid="";$("target").textContent="Hvar á tækið að fara?"}else if(cid)$("target").textContent="Eintak: Claude nr. "+cid;
 
 /* ---- þjöppun niðurstöðu í stutt #-akkeri (≤128 stafir, aðeins A–Z a–z 0–9 og -) ---- */
 /*SD*/var SD="https://www.http://.com/ SN: S/N: Serial No. MAC: 00:0A:DC: FW: V7.90 6MU85 7SX85 P1M P1J E860-AMAB.C5D.W3-3QXP12.F3f9.0000-S1 -F00X00-A000000000000000001-U0-B00000000000000000000000000-C000000000000000000000000000000000-D00000000000-T0000-E000000-F0-S0-G000-H000000000000-K00000000-L0000000-M00000000-P00000000000000000000-B1X0-AX-CB-B-X0-CD1AX-KKKKXHPXXXXX\nT RET670*2.2 REC670*2.2 RED670*2.2 REB670*2.2 SAM600*";/*/SD*/
@@ -152,13 +153,13 @@ function finish(t){
   var h=returnHash(t);
   if(h){o.href=APP+"#"+h;o.hidden=false;stat('<span class="ok">✓ Kóði lesinn</span> – opna Búnaðarlista…');location.replace(o.href)}
   else{o.href=APP+"#t"+(cid||"0")+"-"+t.length;o.textContent="Til baka í Búnaðarlista";o.hidden=false;$("again").hidden=false;
-    stat('<span class="ok">✓ Kóði lesinn</span>, en hann er of langur ('+t.length+' stafir) til að skila sjálfkrafa. Ýttu á <b>Afrita</b>, farðu til baka og límdu hann í reitinn á eintakinu.')}
+    stat('<span class="ok">✓ Kóði lesinn</span>, en hann er of langur ('+t.length+' stafir) til að skila sjálfkrafa. Ýttu á <b>Afrita</b>, farðu til baka og límdu hann í reitinn.')}
 }
 
 $("retry").onclick=function(){start()};
 $("again").onclick=function(){done=false;text="";start()};
 $("copy").onclick=function(){var b=$("copy");try{navigator.clipboard.writeText(text).then(function(){b.textContent="✓ Afritað"},function(){b.textContent="Tókst ekki – veldu textann"})}catch(_){b.textContent="Tókst ekki – veldu textann"}};
-$("back").onclick=function(){stopCam();if(APP)location.replace(APP+(cid?"#o"+cid:""));else if(history.length>1)history.back();else stat("Þú getur lokað þessum flipa.")};
+$("back").onclick=function(){stopCam();if(APP)location.replace(APP+(mode?"#hvar":cid?"#o"+cid:""));else if(history.length>1)history.back();else stat("Þú getur lokað þessum flipa.")};
 document.addEventListener("visibilitychange",function(){if(document.hidden){if(running)stopCam()}else if(!done&&!running)start()});
 window.addEventListener("pagehide",stopCam);
 start();
