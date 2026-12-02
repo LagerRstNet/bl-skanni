@@ -10,3 +10,7 @@ Ein stök vefsíða sem les QR-kóða / strikamerki lifandi með myndavél síma
 
 - `zxing_reader.js`, `zxing_reader.wasm` – [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.6 (MIT), byggt á [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) (Apache-2.0).
 - `pako_deflate.min.js` – [pako](https://github.com/nodeca/pako) 2.1.0 (MIT AND Zlib).
+
+## bunadur/ – flýtileið á heimaskjá
+
+`bunadur/` er lítil ræsisíða (manifest + RST Net merki) svo hægt sé að setja Búnaðarlistann á heimaskjá síma undir heitinu „Búnaður“. Hún geymir engin gögn; hún vísar aðeins áfram á Búnaðarlistann á claude.ai (sem krefst innskráningar og aðgangs).
